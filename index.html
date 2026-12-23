@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>بطاقاتي</title>
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#4f46e5">
+<meta name="claude:search" content="تطبيق لترتيب بطاقات ماستر كارد حسب الأشخاص مع متابعة الليمت الشهري. البيانات مشفرة برمز قفل ومحفوظة على الجهاز. Card organizer and monthly limit tracker.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f5fa;--fg:#171a2b;--box:#fff;--line:#d8dbe8;--ac:#4f46e5;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10121c;--fg:#eef0fa;--box:#1b1e2d;--line:#353a55;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#10121c;--fg:#eef0fa;--box:#1b1e2d;--line:#353a55;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px 'IBM Plex Sans Arabic',sans-serif}
+main{max-width:460px;margin:auto;padding:20px 16px}
+input,select,textarea,button{font:inherit;width:100%;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:14px;padding:12px}
+button{cursor:pointer}
+.main{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:700}
+h2{display:flex;justify-content:space-between;align-items:center;margin:24px 0 10px}
+h2 button{width:auto;padding:4px 14px;font-size:14px}
+.card{display:block;text-align:start;color:#fff;border:0;border-radius:20px;padding:18px;margin:10px 0;min-height:110px;background:linear-gradient(135deg,var(--c),#14162b)}
+.card b{display:flex;justify-content:space-between;gap:8px}.card small{font-size:13px}
+.card bdi{display:block;margin-top:28px;letter-spacing:3px;direction:ltr;text-align:left}
+.veil{position:fixed;inset:0;background:#0009;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:460px;max-height:90%;overflow:auto;border-radius:24px 24px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px))}
+.sheet label{display:block;margin-bottom:10px;font-size:14px}.sheet button{margin-top:8px}
+.ltr{direction:ltr;text-align:left}
+.wrap{position:relative}.wrap .card{width:100%;border:1px solid var(--line)}.card bdi{text-align:right}
+.wrap .card{padding-bottom:68px}.wrap .qs{position:absolute;right:12px;bottom:12px;width:auto;height:44px;padding:0 10px;background:#fff;color:#171a2b;border:0}.wrap .qs.s1{background:#c8f2df}.wrap .qs.s2{background:#b3261e;color:#fff}
+.wrap .ic{position:absolute;left:12px;bottom:12px;width:44px;height:44px;padding:0;background:#ffffff33;border:0;color:#fff;font-size:20px}
+.card .hit{display:block;margin-top:12px;padding-bottom:48px}.hit>span{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;border-radius:8px}.hit .yes{background:#ffffff33}.card .hit bdi{display:inline;margin:0;letter-spacing:1px}.card bdi[hidden]{display:none}mark{background:#ffd43b;color:#000;border-radius:4px}
+</style>
+</head>
+<body><main id="app"></main>
+<script>
+const KEY='bitaqati',T={s:['توفير','#6b7280'],n:['عادية','#000000'],g:['جيمر','#7c3aed']};
+const app=document.getElementById('app');
+let db,key,salt,show={};
+const month=()=>{const d=new Date();return d.getFullYear()+'-'+d.getMonth()};
+const card=t=>({t,num:'',cvv:'',exp:'',tr:'',lim:'',spent:0,m:month()});
+const person=(name,ts=['s','n','g'])=>({name,phone:'',cards:ts.map(card)});
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a)));
+const un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const get=()=>{try{return localStorage.getItem(KEY)}catch(e){return null}};
+async function derive(p){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+function save(){try{localStorage.setItem(KEY+'2',JSON.stringify(db))}catch(e){msg('ما انحفظ! المتصفح مانع الحفظ')}}
+const msg=t=>{const m=document.getElementById('msg');if(m)m.textContent=t};
+function lock(){app.innerHTML=`<h1>بطاقاتي</h1><p>اكتب رمزك القديم لمرة وحدة حتى أنقل معلوماتك، وبعدها ما يطلب رمز.</p><input id="pw" type="password"><p><button class="main" data-a="open">انقل</button></p><p id="msg"></p>`}
+function start(){try{const t=localStorage.getItem(KEY+'2');if(t){db=JSON.parse(t);return draw()}}catch(e){}if(get())return lock();db=[];draw()}
+async function open(){try{const o=JSON.parse(get());salt=un(o.s);key=await derive(document.getElementById('pw').value);db=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un(o.i)},key,un(o.d))))}catch(e){return msg('الرمز غلط')}try{localStorage.setItem(KEY+'2',JSON.stringify(db));localStorage.removeItem(KEY)}catch(e){}draw()}
+let sh=null,armed,seen='',ai=null;
+Promise.resolve(window.claude&&window.claude.use('sample')).then(x=>{ai=x;if(sh)draw()}).catch(()=>{});
+const colors=()=>{try{return JSON.parse(localStorage.getItem('bq_colors'))||{}}catch(e){return{}}};
+async function scan(files){const m=document.getElementById('smsg'),form=document.getElementById('f_t');if(!files.length)return;m.textContent='دا أقرا البطاقة...';
+try{const r=await ai.json('These are photos of one bank card (front and maybe back). Reply with only JSON {"num":"","exp":"MM/YY","cvv":"","tr":"","type":"","color":""}. num: the 16 digit number. tr: a separate shorter account/transfer number if printed. type: s (savings, توفير), g (gamer) or n (ordinary), judged from printed words, else from this color-to-type memory: '+JSON.stringify(colors())+', else "". color: main card color as one English word. Use "" for anything not clearly readable; never guess digits.',{images:files,cache:false});
+if(!form.isConnected)return;['num','exp','cvv','tr'].forEach(k=>{if(r[k])document.getElementById('f_'+k).value=String(r[k])});seen=String(r.color||'').toLowerCase();const t=T[r.type]?r.type:colors()[seen];if(T[t])form.value=t;m.textContent='راجع الأرقام والنوع قبل الحفظ'}
+catch(e){m.textContent='ما قدرت أقرا الصورة، اكتب المعلومات بيدك'}}
+const S=['ما مستخدمة','✓ مستخدمة','⛔ وصلت الليمت'];
+function inp(k,l,v,extra=''){return `<label>${l}<input id="f_${k}" value="${esc(v)}" autocomplete="off" ${extra}></label>`}
+const group=v=>String(v).replace(/\s/g,'').replace(/(.{4})(?=.)/g,'$1 ');
+function draw(){let fresh=false;db.forEach(P=>P.cards.forEach(c=>{c.st=c.st||0;if(c.m!=month()){if(c.st)fresh=true;c.m=month();c.st=0}}));if(fresh)save();
+let h=`<h1>بطاقاتي</h1><p id="msg">${fresh?'شهر جديد، تجددت البطاقات':''}</p>`;
+if(db.length)h+='<input id="find" placeholder="🔍 ابحث برقم أو اسم">';
+if(!db.length)h+='<p>ابدأ بإضافة اسمك وعدد بطاقاتك.</p>';
+db.forEach((P,p)=>{h+=`<div class="per"><h2>${esc(P.name)}<button data-a="person" data-p="${p}">تعديل</button></h2>`;
+P.cards.forEach((c,i)=>{const n=group(c.num);h+=`<div class="wrap" data-w="${p}-${i}"><button class="card" style="--c:${T[c.t][1]}" data-a="card" data-p="${p}" data-i="${i}"><b><span>${T[c.t][0]} <small>${esc(P.name)}</small></span></b><bdi>${n?esc(n):'أضف المعلومات'}</bdi></button><button class="ic" data-a="qcopy" data-p="${p}" data-i="${i}" aria-label="نسخ معلومات البطاقة">📋</button><select class="qs s${c.st}" data-p="${p}" data-i="${i}" aria-label="حالة البطاقة">${S.map((t,n)=>`<option value="${n}" ${n==c.st?'selected':''}>${t}</option>`).join('')}</select></div>`});h+='</div>'});
+h+=`<button class="main" data-a="newp">+ إضافة شخص</button><p><button data-a="backup">نسخة احتياطية</button></p><textarea id="out" rows="4" hidden readonly></textarea><details><summary>استرجاع نسخة احتياطية</summary><textarea id="bk" rows="3"></textarea><button data-a="restore">استرجع</button></details>`;
+if(sh)h+=`<div class="veil"><div class="sheet">${sheet()}<p id="smsg"></p><button data-a="close">إغلاق</button></div></div>`;app.innerHTML=h;const f=document.getElementById('find');if(f){f.value=term;filter()}}
+function sheet(){const P=db[sh.p];
+if(sh.k=='newp')return `<h3>شخص جديد</h3>${inp('name','الاسم','')}${inp('count','كم بطاقة عنده؟','3','inputmode="numeric" class="ltr"')}<button class="main" data-a="addp">التالي</button>`;
+if(sh.k=='person')return `<h3>تعديل</h3>${inp('name','الاسم',P.name)}${inp('phone','رقم هاتف حساب التوفير',P.phone,'class="ltr" inputmode="tel"')}<button class="main" data-a="savep">حفظ</button><button data-a="addc">+ بطاقة</button><button data-a="delp">حذف الشخص</button>`;
+const c=P.cards[sh.i];
+if(sh.edit)return `<h3>${esc(P.name)}، بطاقة ${sh.i+1} من ${P.cards.length}</h3>${ai?'<label>📷 صوّر البطاقة (الصورة تنرسل إلى Claude حتى يقراها)<input id="pic" type="file" accept="image/*" multiple></label>':''}<label>النوع<select id="f_t">${Object.keys(T).map(t=>`<option value="${t}" ${t==c.t?'selected':''}>${T[t][0]}</option>`).join('')}</select></label>${[['tr','رقم التحويل'],['num','الرقم الطويل (16 رقم)'],['cvv','رمز الأمان (3 أرقام)'],['exp','تاريخ الانتهاء (10/30)']].map(([k,l])=>inp(k,l,c[k],'class="ltr" inputmode="'+(k=='exp'?'text':'numeric')+'"')).join('')}<button class="main" data-a="savec">${sh.wizard&&sh.i<P.cards.length-1?'حفظ والتالي':'حفظ'}</button>`;
+return `<h3>${esc(P.name)}، ${T[c.t][0]}</h3><button class="main" data-a="copy">نسخ معلومات البطاقة</button><textarea id="cp" class="ltr" rows="4" hidden readonly></textarea><label>الحالة<select id="st">${S.map((t,n)=>`<option value="${n}" ${n==c.st?'selected':''}>${t}</option>`).join('')}</select></label><button data-a="editc">تعديل المعلومات</button><button data-a="delc">حذف البطاقة</button>`}
+const val=k=>document.getElementById('f_'+k).value.trim();
+app.onclick=async e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
+if(a=='open')return open();
+if(a=='restore'){try{const t=document.getElementById('bk').value.trim(),o=JSON.parse(t);if(Array.isArray(o)&&o.every(P=>Array.isArray(P.cards))){db=o;save();draw()}else if(o.s&&o.i&&o.d){localStorage.setItem(KEY,t);localStorage.removeItem(KEY+'2');lock()}else throw 0}catch(x){msg('النسخة مو صحيحة')}return}
+if(a.startsWith('del')&&armed!==b){armed=b;b.textContent='اضغط مرة ثانية للتأكيد';return}
+if(a=='backup'){const o=document.getElementById('out');o.hidden=false;o.value=JSON.stringify(db);o.select();try{await navigator.clipboard.writeText(o.value);msg('انتسخت النسخة، خليها بمكان أمين')}catch(x){msg('انسخ النص الموجود جوه')}return}
+if(a=='qcopy'){const c=db[b.dataset.p].cards[b.dataset.i],t=[c.tr,c.num,c.cvv,c.exp].join('\n');try{await navigator.clipboard.writeText(t);b.textContent='✓';setTimeout(()=>b.textContent='📋',1500)}catch(x){sh={k:'card',p:+b.dataset.p,i:+b.dataset.i};draw();const o=document.getElementById('cp');o.hidden=false;o.value=t;o.select()}return}
+const P=sh&&db[sh.p];
+if(a=='copy'){const c=P.cards[sh.i],t=[c.tr,c.num,c.cvv,c.exp].join('\n');try{await navigator.clipboard.writeText(t);b.textContent='انتسخت ✓'}catch(x){const o=document.getElementById('cp');o.hidden=false;o.value=t;o.select();b.textContent='انسخ النص الموجود جوه'}return}
+if(a=='newp')sh={k:'newp'};
+if(a=='person')sh={k:'person',p:+b.dataset.p};
+if(a=='card'){sh={k:'card',p:+b.dataset.p,i:+b.dataset.i};const c=db[sh.p].cards[sh.i];sh.edit=!c.num&&!c.tr}
+if(a=='close'){sh=null;seen=''}
+if(a=='addp'){const n=val('name'),k=Math.min(10,parseInt(val('count'))||0);if(!n||k<1){document.getElementById('smsg').textContent='اكتب الاسم وعدد البطاقات';return}db.push(person(n,Array.from({length:k},(_,i)=>['s','n','g'][i%3])));sh={k:'card',p:db.length-1,i:0,edit:true,wizard:true}}
+if(a=='savep'){P.name=val('name')||P.name;P.phone=val('phone');sh=null}
+if(a=='addc'){P.cards.push(card('n'));sh={k:'card',p:sh.p,i:P.cards.length-1,edit:true}}
+if(a=='editc')sh.edit=true;
+if(a=='savec'){const c=P.cards[sh.i];['tr','num','cvv','exp'].forEach(k=>c[k]=val(k));c.t=document.getElementById('f_t').value;if(seen){try{localStorage.setItem('bq_colors',JSON.stringify({...colors(),[seen]:c.t}))}catch(x){}seen=''}if(sh.wizard&&sh.i<P.cards.length-1)sh.i++;else sh=null}
+if(a=='delc'){P.cards.splice(sh.i,1);sh=null}
+if(a=='delp'){db.splice(sh.p,1);sh=null}
+save();draw()};
+app.onchange=e=>{const d=e.target.dataset;if(e.target.classList.contains('qs')){db[d.p].cards[d.i].st=+e.target.value;save();return draw()}if(e.target.id=='pic')return scan([...e.target.files].slice(0,2));if(e.target.id=='st'){db[sh.p].cards[sh.i].st=+e.target.value;save();draw()}};
+const norm=v=>String(v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\s\/-]/g,'').toLowerCase();
+let term='';
+function mark(v,q){v=String(v);let n='',at=[];for(let i=0;i<v.length;i++){const k=norm(v[i]);if(k){n+=k;at.push(i)}}const j=n.indexOf(q);if(j<0)return null;const a=at[j],b=at[j+q.length-1]+1;return esc(v.slice(0,a))+'<mark>'+esc(v.slice(a,b))+'</mark>'+esc(v.slice(b))}
+function hit(w,P,c,q){const old=w.querySelector('.hit');if(old)old.remove();w.querySelector('bdi').hidden=!!q;if(!q||w.hidden)return;
+const F=[['الرقم الطويل',group(c.num)],['رقم التحويل',c.tr],['رمز الأمان',c.cvv],['الانتهاء',c.exp],['الهاتف',P.phone]],found=[];
+const rows=F.filter(f=>f[1]).map(([l,v])=>{const m=mark(v,q);if(m)found.push(l);return `<span class="${m?'yes':''}">${l}<bdi>${m||esc(v)}</bdi></span>`}).join('');
+w.querySelector('.card').insertAdjacentHTML('beforeend',`<span class="hit">${found.length?'<strong>موجود في: '+found.join('، ')+'</strong>':''}${rows}</span>`)}
+function filter(){const q=norm(term);app.querySelectorAll('[data-w]').forEach(w=>{const[p,i]=w.dataset.w.split('-'),P=db[p],c=P.cards[i];w.hidden=!!q&&![P.name,P.phone,T[c.t][0],c.num,c.tr,c.cvv,c.exp].some(v=>norm(v).includes(q));hit(w,P,c,q)});app.querySelectorAll('.per').forEach(d=>d.hidden=!!q&&!d.querySelector('[data-w]:not([hidden])'))}
+app.oninput=e=>{if(e.target.id=='find'){term=e.target.value;filter()}};
+app.onkeydown=e=>{if(e.key=='Enter'&&e.target.id=='pw')open()};
+start();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
